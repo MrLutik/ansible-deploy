@@ -1,0 +1,99 @@
+---
+# Finalization Phase: Run on installed system to complete configuration
+#
+# This playbook runs from a control machine targeting the newly installed system.
+# It applies full system configuration, security hardening, and service setup.
+#
+# Usage from control machine:
+#   ansible-playbook -i inventory/hosts.yml playbooks/finalize.yml
+#
+- name: Finalize Arch Linux Configuration
+  hosts: installed
+  become: true
+  gather_facts: true
+
+  vars:
+    # User configuration
+    admin_user: archibald
+    admin_groups:
+      - wheel
+      - docker
+      - libvirt
+      - kvm
+      - lxd
+
+    # ZFS configuration
+    zfs_pool: zroot
+
+    # Security configuration
+    ssh_port: 22
+    fail2ban_bantime: 3600
+    fail2ban_maxretry: 5
+
+    # Locale configuration
+    timezone: UTC
+    locale: en_US.UTF-8
+    keymap: us
+    console_font: ter-132n
+
+  roles:
+    - role: base
+      tags: [base]
+    - role: security
+      tags: [security]
+    - role: containers
+      tags: [containers]
+    - role: virtualization
+      tags: [virtualization]
+    - role: zfspin
+      tags: [zfspin]
+
+  handlers:
+    - name: Restart sshd
+      ansible.builtin.systemd_service:
+        name: sshd
+        state: restarted
+
+    - name: Restart fail2ban
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: restarted
+
+    - name: Reload ufw
+      ansible.builtin.command:
+        cmd: ufw reload
+
+    - name: Restart docker
+      ansible.builtin.systemd_service:
+        name: docker
+        state: restarted
+
+    - name: Restart libvirtd
+      ansible.builtin.systemd_service:
+        name: libvirtd
+        state: restarted
+
+    - name: Generate locale
+      ansible.builtin.command:
+        cmd: locale-gen
+
+    - name: Reload sysctl
+      ansible.builtin.command:
+        cmd: sysctl --system
+
+  post_tasks:
+    - name: Display completion message
+      ansible.builtin.debug:
+        msg: |
+          System configuration complete!
+
+          Installed services:
+          - SSH (port {{ ssh_port }})
+          - Docker, Podman, LXC/LXD
+          - KVM/QEMU/libvirt
+          - fail2ban, AppArmor, UFW
+          - zfspin (smart updates)
+
+          zfspin update timer is enabled for weekly safe updates.
+
+          The system is ready for use.

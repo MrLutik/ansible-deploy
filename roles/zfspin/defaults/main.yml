@@ -1,0 +1,14 @@
+---
+# zfspin role defaults
+
+# Enable automatic updates
+zfspin_auto_update: true
+
+# Update schedule (systemd timer format)
+zfspin_update_schedule: "Sun 03:00"
+
+# Random delay to avoid thundering herd
+zfspin_random_delay: "1h"
+
+# Enable kernel package locking
+zfspin_lock_kernel: true

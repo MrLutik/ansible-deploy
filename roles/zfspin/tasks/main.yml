@@ -1,0 +1,41 @@
+---
+# Configure zfspin for safe system updates
+
+- name: Check if zfspin is installed
+  ansible.builtin.command:
+    cmd: which zfspin
+  register: zfspin_check
+  changed_when: false
+  failed_when: false
+
+- name: Display zfspin status
+  ansible.builtin.debug:
+    msg: "zfspin is {{ 'installed' if zfspin_check.rc == 0 else 'NOT installed' }}"
+
+- name: Enable kernel package locking
+  ansible.builtin.command:
+    cmd: zfspin lock enable
+  when:
+    - zfspin_check.rc == 0
+    - zfspin_lock_kernel | bool
+  changed_when: true
+
+- name: Enable zfspin update timer
+  ansible.builtin.systemd_service:
+    name: zfspin-update.timer
+    enabled: true
+    state: started
+  when:
+    - zfspin_check.rc == 0
+    - zfspin_auto_update | bool
+
+- name: Display zfspin configuration
+  ansible.builtin.debug:
+    msg: |
+      zfspin configuration:
+        Auto updates: {{ 'enabled' if zfspin_auto_update else 'disabled' }}
+        Kernel lock: {{ 'enabled' if zfspin_lock_kernel else 'disabled' }}
+        Schedule: {{ zfspin_update_schedule }}
+
+      Manual update: sudo zfspin update
+      Check status: zfspin check

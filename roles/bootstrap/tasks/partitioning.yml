@@ -1,0 +1,93 @@
+---
+# Disk discovery and partitioning
+
+- name: Discover available block devices
+  ansible.builtin.shell: |
+    lsblk -d -n -o NAME,SIZE,TYPE | grep disk | grep -v -E "^(loop|sr|rom)" | awk '{print "/dev/"$1}'
+  register: lsblk_output
+  changed_when: false
+
+- name: Filter unmounted disks
+  ansible.builtin.shell: |
+    for disk in {{ lsblk_output.stdout_lines | join(' ') }}; do
+      if ! mount | grep -q "^${disk}"; then
+        echo "$disk"
+      fi
+    done
+  register: available_disks_raw
+  changed_when: false
+
+- name: Set available disks fact
+  ansible.builtin.set_fact:
+    available_disks: "{{ available_disks_raw.stdout_lines | select | list }}"
+
+- name: Display detected disks
+  ansible.builtin.debug:
+    msg: "Detected {{ available_disks | length }} available disk(s): {{ available_disks | join(', ') }}"
+
+- name: Fail if no disks available
+  ansible.builtin.fail:
+    msg: "No available disks found for installation"
+  when: available_disks | length == 0
+
+- name: Determine optimal RAID type
+  ansible.builtin.set_fact:
+    actual_raid_type: >-
+      {% if raid_type != 'auto' %}{{ raid_type }}
+      {% elif available_disks | length >= 4 %}raidz2
+      {% elif available_disks | length >= 3 %}raidz
+      {% elif available_disks | length >= 2 %}mirror
+      {% else %}stripe{% endif %}
+
+- name: Display RAID configuration
+  ansible.builtin.debug:
+    msg: "Using RAID type: {{ actual_raid_type }} with {{ available_disks | length }} disk(s)"
+
+- name: Wipe existing partitions on all disks
+  ansible.builtin.command:
+    cmd: "{{ item }}"
+  loop:
+    - "wipefs -af {{ disk }}"
+    - "sgdisk --zap-all {{ disk }}"
+  loop_control:
+    loop_var: disk
+  with_items: "{{ available_disks }}"
+  changed_when: true
+
+- name: Create partitions on all disks
+  ansible.builtin.shell: |
+    sgdisk -n 1:0:+{{ efi_size }} -t 1:EF00 -c 1:"EFI" {{ item }}
+    sgdisk -n 2:0:+{{ rescue_size }} -t 2:8300 -c 2:"RESCUE" {{ item }}
+    sgdisk -n 3:0:0 -t 3:BF00 -c 3:"ZFS" {{ item }}
+    partprobe {{ item }}
+  loop: "{{ available_disks }}"
+  changed_when: true
+
+- name: Wait for partition devices
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Build partition path lists
+  ansible.builtin.set_fact:
+    efi_partitions: "{{ available_disks | map('regex_replace', '(nvme\\d+n\\d+|mmcblk\\d+)$', '\\1p1') | map('regex_replace', '(sd[a-z]+|vd[a-z]+)$', '\\g<1>1') | list }}"
+    rescue_partitions: "{{ available_disks | map('regex_replace', '(nvme\\d+n\\d+|mmcblk\\d+)$', '\\1p2') | map('regex_replace', '(sd[a-z]+|vd[a-z]+)$', '\\g<1>2') | list }}"
+    zfs_partitions: "{{ available_disks | map('regex_replace', '(nvme\\d+n\\d+|mmcblk\\d+)$', '\\1p3') | map('regex_replace', '(sd[a-z]+|vd[a-z]+)$', '\\g<1>3') | list }}"
+
+- name: Set primary partitions (first disk)
+  ansible.builtin.set_fact:
+    efi_partition: "{{ efi_partitions[0] }}"
+    rescue_partition: "{{ rescue_partitions[0] }}"
+
+- name: Display partition layout
+  ansible.builtin.debug:
+    msg: |
+      Partition layout:
+        EFI (primary): {{ efi_partition }}
+        Rescue: {{ rescue_partition }}
+        ZFS partitions: {{ zfs_partitions | join(', ') }}
+
+- name: Format EFI partition
+  community.general.filesystem:
+    fstype: vfat
+    dev: "{{ efi_partition }}"
+    opts: "-F32 -n EFI"

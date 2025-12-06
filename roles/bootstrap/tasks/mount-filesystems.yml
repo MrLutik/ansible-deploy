@@ -1,0 +1,15 @@
+---
+# Mount filesystems for installation
+
+- name: Create boot mount point
+  ansible.builtin.file:
+    path: /mnt/boot
+    state: directory
+    mode: "0755"
+
+- name: Mount EFI partition
+  ansible.posix.mount:
+    path: /mnt/boot
+    src: "{{ efi_partition }}"
+    fstype: vfat
+    state: mounted

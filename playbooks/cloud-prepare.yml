@@ -1,0 +1,85 @@
+---
+# Cloud Image Preparation: Combined bootstrap + finalize for cloud images
+#
+# This playbook is used by cloud-image builders (Packer) to create
+# pre-configured cloud images. It runs locally on the build VM.
+#
+# Usage (in Packer/build scripts):
+#   ansible-playbook -c local playbooks/cloud-prepare.yml
+#
+- name: Prepare Cloud Image
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+
+  vars:
+    # Cloud image defaults
+    admin_user: archibald
+    admin_groups:
+      - wheel
+      - docker
+      - libvirt
+      - kvm
+
+    zfs_pool: zroot
+    ssh_port: 22
+    fail2ban_bantime: 3600
+    fail2ban_maxretry: 5
+    timezone: UTC
+    locale: en_US.UTF-8
+    keymap: us
+    console_font: ter-132n
+
+    # Cloud-specific: skip disk partitioning (already done by cloud provider)
+    skip_partitioning: true
+
+  roles:
+    - role: base
+      tags: [base]
+    - role: security
+      tags: [security]
+    - role: containers
+      tags: [containers]
+    - role: virtualization
+      tags: [virtualization]
+    - role: zfspin
+      tags: [zfspin]
+
+  handlers:
+    - name: Restart sshd
+      ansible.builtin.systemd_service:
+        name: sshd
+        state: restarted
+
+    - name: Restart fail2ban
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: restarted
+
+    - name: Reload ufw
+      ansible.builtin.command:
+        cmd: ufw reload
+
+    - name: Restart docker
+      ansible.builtin.systemd_service:
+        name: docker
+        state: restarted
+
+    - name: Restart libvirtd
+      ansible.builtin.systemd_service:
+        name: libvirtd
+        state: restarted
+
+    - name: Generate locale
+      ansible.builtin.command:
+        cmd: locale-gen
+
+    - name: Reload sysctl
+      ansible.builtin.command:
+        cmd: sysctl --system
+
+  post_tasks:
+    - name: Cloud image cleanup
+      ansible.builtin.include_tasks: ../roles/base/tasks/cloud-cleanup.yml
+      tags: [cleanup]

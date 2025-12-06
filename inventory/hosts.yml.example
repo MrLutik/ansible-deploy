@@ -1,0 +1,26 @@
+---
+# Ansible inventory for Arch ZFS deployment
+#
+# Copy this file to hosts.yml and update with your target hosts
+
+all:
+  children:
+    # Hosts running live-ISO (for bootstrap phase)
+    live_iso:
+      hosts:
+        target1:
+          ansible_host: 192.168.1.100
+          ansible_user: root
+          # Live ISO typically allows root SSH
+
+    # Installed systems (for finalize phase)
+    installed:
+      hosts:
+        target1:
+          ansible_host: 192.168.1.100
+          ansible_user: archibald
+          ansible_become: true
+
+  vars:
+    # Common variables for all hosts
+    ansible_python_interpreter: /usr/bin/python3

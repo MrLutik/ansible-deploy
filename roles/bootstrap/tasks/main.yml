@@ -1,0 +1,39 @@
+---
+# Bootstrap role - installs Arch Linux with ZFS from live ISO
+
+- name: Discover available disks
+  ansible.builtin.include_tasks: partitioning.yml
+  tags: [partitioning]
+
+- name: Create ZFS pool and datasets
+  ansible.builtin.include_tasks: zfs-pool.yml
+  tags: [zfs]
+
+- name: Mount filesystems
+  ansible.builtin.include_tasks: mount-filesystems.yml
+  tags: [mount]
+
+- name: Install base system
+  ansible.builtin.include_tasks: base-install.yml
+  tags: [install]
+
+- name: Configure system
+  ansible.builtin.include_tasks: configure-system.yml
+  tags: [configure]
+
+- name: Install bootloader
+  ansible.builtin.include_tasks: bootloader.yml
+  tags: [bootloader]
+
+- name: Setup Alpine rescue partition
+  ansible.builtin.include_tasks: alpine-rescue.yml
+  when: alpine_rescue | bool
+  tags: [rescue]
+
+- name: Install zfspin from AUR
+  ansible.builtin.include_tasks: zfspin-install.yml
+  tags: [zfspin]
+
+- name: Cleanup and prepare for reboot
+  ansible.builtin.include_tasks: cleanup.yml
+  tags: [cleanup]

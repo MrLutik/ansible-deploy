@@ -1,0 +1,171 @@
+---
+# Security hardening (CIS-lite)
+
+# SSH Configuration
+- name: Configure SSH daemon
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/99-hardened.conf
+    content: |
+      # Hardened SSH configuration
+      Port {{ ssh_port }}
+      PermitRootLogin no
+      PasswordAuthentication no
+      PubkeyAuthentication yes
+      AuthenticationMethods publickey
+      PubkeyAcceptedKeyTypes sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,ssh-ed25519,rsa-sha2-512,rsa-sha2-256
+      X11Forwarding no
+      AllowTcpForwarding no
+      AllowAgentForwarding no
+      MaxAuthTries 3
+      MaxSessions 10
+      ClientAliveInterval 300
+      ClientAliveCountMax 2
+      LoginGraceTime 30
+    mode: "0644"
+  notify: Restart sshd
+
+- name: Enable SSH service
+  ansible.builtin.systemd_service:
+    name: sshd
+    enabled: true
+    state: started
+
+# Sysctl hardening
+- name: Apply sysctl security settings
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-security.conf
+    content: |
+      # Kernel hardening
+      kernel.kptr_restrict = 2
+      kernel.dmesg_restrict = 1
+      kernel.perf_event_paranoid = 3
+      kernel.yama.ptrace_scope = 2
+
+      # Network hardening
+      net.ipv4.conf.all.rp_filter = 1
+      net.ipv4.conf.default.rp_filter = 1
+      net.ipv4.tcp_syncookies = 1
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv6.conf.all.accept_redirects = 0
+      net.ipv6.conf.default.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.default.send_redirects = 0
+      net.ipv4.icmp_ignore_bogus_error_responses = 1
+
+      # Filesystem hardening
+      fs.protected_hardlinks = 1
+      fs.protected_symlinks = 1
+      fs.suid_dumpable = 0
+
+      # Container/VM support (enable forwarding)
+      net.ipv4.ip_forward = 1
+      net.ipv6.conf.all.forwarding = 1
+    mode: "0644"
+  notify: Reload sysctl
+
+- name: Reload sysctl settings
+  ansible.builtin.command:
+    cmd: sysctl --system
+  listen: Reload sysctl
+
+# Login limits
+- name: Configure login limits
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/99-security.conf
+    content: |
+      # Security limits
+      * hard core 0
+      * soft nproc 1000
+      * hard nproc 2000
+    mode: "0644"
+
+# Fail2ban
+- name: Configure fail2ban jail
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.local
+    content: |
+      [DEFAULT]
+      bantime = {{ fail2ban_bantime }}
+      findtime = 600
+      maxretry = {{ fail2ban_maxretry }}
+      backend = systemd
+
+      [sshd]
+      enabled = true
+      port = {{ ssh_port }}
+      filter = sshd
+      logpath = %(sshd_log)s
+      maxretry = 3
+      bantime = 7200
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Enable fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+
+# AppArmor
+- name: Enable AppArmor
+  ansible.builtin.systemd_service:
+    name: apparmor
+    enabled: true
+    state: started
+
+# Audit daemon
+- name: Configure basic audit rules
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/99-custom.rules
+    content: |
+      # Delete all existing rules
+      -D
+
+      # Set buffer size
+      -b 8192
+
+      # Failure mode
+      -f 1
+
+      # Log sudo usage
+      -w /etc/sudoers -p wa -k sudoers
+      -w /etc/sudoers.d/ -p wa -k sudoers
+
+      # Log authentication
+      -w /var/log/faillog -p wa -k logins
+      -w /var/log/lastlog -p wa -k logins
+
+      # Log privileged commands
+      -a always,exit -F path=/usr/bin/sudo -F perm=x -F auid>=1000 -F auid!=4294967295 -k privileged
+
+      # Log file deletions
+      -a always,exit -F arch=b64 -S unlink -S unlinkat -S rename -S renameat -F auid>=1000 -F auid!=4294967295 -k delete
+    mode: "0640"
+
+- name: Enable auditd
+  ansible.builtin.systemd_service:
+    name: auditd
+    enabled: true
+    state: started
+
+# UFW Firewall
+- name: Set UFW default incoming policy
+  ansible.builtin.command:
+    cmd: ufw default deny incoming
+  changed_when: true
+
+- name: Set UFW default outgoing policy
+  ansible.builtin.command:
+    cmd: ufw default allow outgoing
+  changed_when: true
+
+- name: Allow SSH through UFW
+  ansible.builtin.command:
+    cmd: "ufw allow {{ ssh_port }}/tcp comment 'SSH'"
+  changed_when: true
+
+- name: Enable UFW
+  ansible.builtin.command:
+    cmd: ufw --force enable
+  changed_when: true

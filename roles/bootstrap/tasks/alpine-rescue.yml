@@ -1,0 +1,87 @@
+---
+# Setup Alpine Linux rescue partition
+
+- name: Format rescue partition as ext4
+  community.general.filesystem:
+    fstype: ext4
+    dev: "{{ rescue_partition }}"
+    opts: "-L RESCUE"
+
+- name: Create temporary mount point for rescue
+  ansible.builtin.file:
+    path: /tmp/rescue
+    state: directory
+    mode: "0755"
+
+- name: Mount rescue partition
+  ansible.posix.mount:
+    path: /tmp/rescue
+    src: "{{ rescue_partition }}"
+    fstype: ext4
+    state: mounted
+
+- name: Download Alpine Linux mini root filesystem
+  ansible.builtin.get_url:
+    url: "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/alpine-minirootfs-3.19.0-x86_64.tar.gz"
+    dest: /tmp/alpine-minirootfs.tar.gz
+    mode: "0644"
+  ignore_errors: true
+  register: alpine_download
+
+- name: Extract Alpine mini root filesystem
+  ansible.builtin.unarchive:
+    src: /tmp/alpine-minirootfs.tar.gz
+    dest: /tmp/rescue
+    remote_src: true
+  when: alpine_download is succeeded
+
+- name: Create Alpine init script
+  ansible.builtin.copy:
+    dest: /tmp/rescue/init
+    content: |
+      #!/bin/sh
+      # Alpine rescue environment init
+      export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+      mount -t proc proc /proc
+      mount -t sysfs sysfs /sys
+      mount -t devtmpfs devtmpfs /dev
+
+      # Setup network
+      ip link set lo up
+      for iface in /sys/class/net/e*; do
+        [ -e "$iface" ] && ip link set "$(basename $iface)" up && udhcpc -i "$(basename $iface)" -q
+      done
+
+      echo ""
+      echo "========================================"
+      echo " Alpine Linux Rescue Environment"
+      echo "========================================"
+      echo ""
+      echo "ZFS tools: apk add zfs"
+      echo "Mount ZFS: zpool import -f {{ zfs_pool }}"
+      echo ""
+
+      exec /bin/sh
+    mode: "0755"
+  when: alpine_download is succeeded
+
+- name: Add rescue boot entry
+  ansible.builtin.copy:
+    dest: /mnt/boot/loader/entries/rescue.conf
+    content: |
+      title   Alpine Rescue
+      linux   /rescue/boot/vmlinuz-lts
+      initrd  /rescue/boot/initramfs-lts
+      options root=LABEL=RESCUE init=/init
+    mode: "0644"
+  when: alpine_download is succeeded
+
+- name: Unmount rescue partition
+  ansible.posix.mount:
+    path: /tmp/rescue
+    state: unmounted
+
+- name: Display rescue status
+  ansible.builtin.debug:
+    msg: "{{ 'Alpine rescue partition configured' if alpine_download is succeeded else 'Alpine rescue setup skipped (download failed)' }}"

@@ -1,0 +1,76 @@
+---
+# Bootstrap Phase: Run on live-ISO to install Arch Linux with ZFS
+#
+# This playbook runs from a control machine targeting a live-ISO booted system.
+# It partitions disks, creates ZFS pools, and installs a minimal base system.
+#
+# Usage from control machine:
+#   ansible-playbook -i inventory/hosts.yml playbooks/bootstrap.yml
+#
+- name: Bootstrap Arch Linux with ZFS
+  hosts: live_iso
+  become: true
+  gather_facts: true
+
+  vars:
+    # Disk detection mode: 'auto' detects all available disks
+    disk_detection: auto
+
+    # RAID type: auto (determined by disk count), mirror, raidz, raidz2, raidz3, stripe
+    raid_type: auto
+
+    # ZFS configuration
+    zfs_pool: zroot
+    zfs_compression: lz4
+    zfs_ashift: 12
+
+    # System configuration
+    hostname: archnode
+    timezone: UTC
+    locale: en_US.UTF-8
+    keymap: us
+    console_font: ter-132n
+    kernel: linux-lts
+
+    # User configuration
+    admin_user: archibald
+
+    # Alpine rescue partition
+    alpine_rescue: true
+
+  pre_tasks:
+    - name: Verify running on live ISO
+      ansible.builtin.assert:
+        that:
+          - ansible_hostname == 'archiso' or 'live' in ansible_hostname
+        fail_msg: "This playbook should run on a live ISO system"
+        success_msg: "Running on live ISO - proceeding with bootstrap"
+
+    - name: Verify UEFI boot mode
+      ansible.builtin.stat:
+        path: /sys/firmware/efi
+      register: efi_check
+      failed_when: not efi_check.stat.exists
+
+    - name: Load ZFS kernel module
+      community.general.modprobe:
+        name: zfs
+        state: present
+
+  roles:
+    - role: bootstrap
+      tags: [bootstrap, partitioning, zfs, install]
+
+  post_tasks:
+    - name: Display completion message
+      ansible.builtin.debug:
+        msg: |
+          Bootstrap complete!
+
+          The system has been installed to ZFS pool '{{ zfs_pool }}'.
+
+          Next steps:
+          1. Reboot into the new system: reboot
+          2. Wait for system to come up (SSH will be available)
+          3. Run finalization playbook from control machine:
+             ansible-playbook -i inventory/hosts.yml playbooks/finalize.yml

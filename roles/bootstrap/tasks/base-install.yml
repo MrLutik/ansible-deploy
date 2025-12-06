@@ -1,0 +1,49 @@
+---
+# Install base system with pacstrap
+
+- name: Create temporary pacman.conf with ArchZFS repo
+  ansible.builtin.copy:
+    dest: /tmp/pacman-install.conf
+    content: |
+      [options]
+      HoldPkg     = pacman glibc
+      Architecture = auto
+      SigLevel    = Required DatabaseOptional
+      LocalFileSigLevel = Optional
+
+      [core]
+      Include = /etc/pacman.d/mirrorlist
+
+      [extra]
+      Include = /etc/pacman.d/mirrorlist
+
+      [archzfs]
+      Server = https://archzfs.com/$repo/$arch
+      Server = https://mirror.sum7.eu/archlinux/archzfs/$repo/$arch
+      Server = https://mirror.biocrafting.net/archlinux/archzfs/$repo/$arch
+    mode: "0644"
+
+- name: Import ArchZFS GPG key
+  ansible.builtin.shell: |
+    pacman-key --recv-keys --keyserver keyserver.ubuntu.com DDF7DB817396A49B2A2723F7403BD972F75D9D76
+    pacman-key --lsign-key DDF7DB817396A49B2A2723F7403BD972F75D9D76
+  changed_when: true
+
+- name: Determine ZFS package name
+  ansible.builtin.set_fact:
+    zfs_package: "zfs-{{ kernel | replace('linux', 'linux') }}"
+
+- name: Install base system with pacstrap
+  ansible.builtin.command:
+    cmd: >-
+      pacstrap -C /tmp/pacman-install.conf -K /mnt
+      {{ bootstrap_packages | join(' ') }}
+      {{ zfs_package }}
+  changed_when: true
+  environment:
+    LANG: C
+
+- name: Cleanup temporary pacman.conf
+  ansible.builtin.file:
+    path: /tmp/pacman-install.conf
+    state: absent

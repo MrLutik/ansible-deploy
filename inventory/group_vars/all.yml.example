@@ -1,0 +1,39 @@
+---
+# Common variables for all hosts
+
+# User configuration
+admin_user: archibald
+admin_groups:
+  - wheel
+  - docker
+  - libvirt
+  - kvm
+  - lxd
+
+# ZFS configuration
+zfs_pool: zroot
+zfs_compression: lz4
+zfs_ashift: 12
+
+# System configuration
+hostname: archnode
+timezone: UTC
+locale: en_US.UTF-8
+keymap: us
+console_font: ter-132n
+kernel: linux-lts
+
+# Security configuration
+ssh_port: 22
+fail2ban_bantime: 3600
+fail2ban_maxretry: 5
+
+# RAID configuration (auto = determine by disk count)
+raid_type: auto
+
+# Alpine rescue partition
+alpine_rescue: true
+
+# zfspin configuration
+zfspin_auto_update: true
+zfspin_lock_kernel: true

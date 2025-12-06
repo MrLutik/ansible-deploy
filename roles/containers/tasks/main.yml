@@ -1,0 +1,136 @@
+---
+# Container runtime configuration (Docker, Podman, LXC)
+
+# Docker
+- name: Create Docker configuration directory
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Configure Docker daemon
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: |
+      {
+        "storage-driver": "overlay2",
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        },
+        "live-restore": true,
+        "userland-proxy": false,
+        "no-new-privileges": true
+      }
+    mode: "0644"
+  notify: Restart docker
+
+- name: Enable Docker service
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Add admin user to docker group
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: docker
+    append: true
+
+# Podman
+- name: Create Podman configuration directory
+  ansible.builtin.file:
+    path: /etc/containers
+    state: directory
+    mode: "0755"
+
+- name: Configure Podman registries
+  ansible.builtin.copy:
+    dest: /etc/containers/registries.conf
+    content: |
+      [registries.search]
+      registries = ['docker.io', 'quay.io', 'ghcr.io']
+
+      [registries.insecure]
+      registries = []
+
+      [registries.block]
+      registries = []
+    mode: "0644"
+
+- name: Configure Podman storage
+  ansible.builtin.copy:
+    dest: /etc/containers/storage.conf
+    content: |
+      [storage]
+      driver = "overlay"
+      runroot = "/run/containers/storage"
+      graphroot = "/var/lib/containers/storage"
+
+      [storage.options]
+      size = ""
+      override_kernel_check = "true"
+
+      [storage.options.overlay]
+      mount_program = "/usr/bin/fuse-overlayfs"
+    mode: "0644"
+
+# LXC/LXD
+- name: Check if LXD service exists
+  ansible.builtin.systemd_service:
+    name: lxd
+    enabled: true
+  ignore_errors: true
+
+- name: Add admin user to lxd group
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: lxd
+    append: true
+  ignore_errors: true
+
+- name: Create LXD preseed configuration
+  ansible.builtin.copy:
+    dest: /etc/lxd-preseed.yaml
+    content: |
+      config: {}
+      networks:
+      - config:
+          ipv4.address: auto
+          ipv6.address: auto
+        description: ""
+        name: lxdbr0
+        type: ""
+        project: default
+      storage_pools:
+      - config:
+          source: {{ zfs_pool }}/var/lib/lxc
+        description: ""
+        name: default
+        driver: zfs
+      profiles:
+      - config: {}
+        description: Default LXD profile
+        devices:
+          eth0:
+            name: eth0
+            network: lxdbr0
+            type: nic
+          root:
+            path: /
+            pool: default
+            type: disk
+        name: default
+      projects: []
+      cluster: null
+    mode: "0644"
+
+- name: Display LXD initialization instructions
+  ansible.builtin.debug:
+    msg: |
+      LXD is installed but not initialized.
+      To initialize with ZFS storage, run:
+        lxd init --preseed < /etc/lxd-preseed.yaml
+      Or run interactively:
+        lxd init

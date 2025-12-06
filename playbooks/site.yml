@@ -1,0 +1,20 @@
+---
+# Full deployment: Bootstrap + Finalize in sequence
+#
+# This playbook imports both phases for complete deployment.
+# Useful for automated deployments where reboot is handled externally.
+#
+# Usage:
+#   ansible-playbook -i inventory/hosts.yml playbooks/site.yml
+#
+- name: Full Arch Linux ZFS Deployment
+  ansible.builtin.import_playbook: bootstrap.yml
+  tags: [bootstrap]
+
+# Note: In practice, you'll need to reboot between these two playbooks
+# and update inventory to point to the installed system's IP.
+# This combined playbook is mainly for documentation purposes.
+
+- name: Finalize System Configuration
+  ansible.builtin.import_playbook: finalize.yml
+  tags: [finalize]

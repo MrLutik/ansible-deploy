@@ -1,0 +1,51 @@
+---
+# Bootstrap role defaults
+
+# Disk detection mode
+disk_detection: auto  # 'auto' or list of disk paths
+
+# RAID configuration
+# 'auto' determines optimal type based on disk count:
+#   1 disk  -> stripe (no redundancy)
+#   2 disks -> mirror
+#   3 disks -> raidz
+#   4+ disks -> raidz2
+raid_type: auto
+
+# ZFS pool configuration
+zfs_pool: zroot
+zfs_compression: lz4
+zfs_ashift: 12
+
+# System configuration
+hostname: archnode
+timezone: UTC
+locale: en_US.UTF-8
+keymap: us
+console_font: ter-132n
+kernel: linux-lts
+
+# User configuration
+admin_user: archibald
+
+# Partitioning
+efi_size: 1G
+rescue_size: 256M
+
+# Alpine rescue partition
+alpine_rescue: true
+
+# Packages to install (minimal for boot + SSH access)
+bootstrap_packages:
+  - base
+  - "{{ kernel }}"
+  - "{{ kernel }}-headers"
+  - linux-firmware
+  - intel-ucode
+  - amd-ucode
+  - efibootmgr
+  - networkmanager
+  - openssh
+  - sudo
+  - python
+  - zfs-utils

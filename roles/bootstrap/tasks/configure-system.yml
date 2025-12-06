@@ -1,0 +1,114 @@
+---
+# Configure the installed system (minimal config for boot + SSH)
+
+- name: Set hostname
+  ansible.builtin.copy:
+    dest: /mnt/etc/hostname
+    content: "{{ hostname }}\n"
+    mode: "0644"
+
+- name: Configure /etc/hosts
+  ansible.builtin.copy:
+    dest: /mnt/etc/hosts
+    content: |
+      127.0.0.1   localhost
+      ::1         localhost
+      127.0.1.1   {{ hostname }}.localdomain {{ hostname }}
+    mode: "0644"
+
+- name: Generate fstab (EFI only - ZFS handles the rest)
+  ansible.builtin.copy:
+    dest: /mnt/etc/fstab
+    content: |
+      # /etc/fstab - Static filesystem table
+      # ZFS datasets are mounted by zfs-mount.service
+
+      # EFI System Partition
+      LABEL=EFI    /boot    vfat    defaults,noatime    0 2
+    mode: "0644"
+
+- name: Configure locale.gen
+  ansible.builtin.lineinfile:
+    path: /mnt/etc/locale.gen
+    regexp: "^#?{{ locale }}"
+    line: "{{ locale }} UTF-8"
+
+- name: Generate locale in chroot
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt locale-gen
+  changed_when: true
+
+- name: Set default locale
+  ansible.builtin.copy:
+    dest: /mnt/etc/locale.conf
+    content: "LANG={{ locale }}\n"
+    mode: "0644"
+
+- name: Configure vconsole
+  ansible.builtin.copy:
+    dest: /mnt/etc/vconsole.conf
+    content: |
+      KEYMAP={{ keymap }}
+      FONT={{ console_font }}
+    mode: "0644"
+
+- name: Configure mkinitcpio for ZFS
+  ansible.builtin.lineinfile:
+    path: /mnt/etc/mkinitcpio.conf
+    regexp: "^HOOKS="
+    line: "HOOKS=(base udev autodetect modconf kms keyboard keymap consolefont block zfs filesystems)"
+
+- name: Regenerate initramfs
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt mkinitcpio -P
+  changed_when: true
+
+- name: Create admin user
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt useradd -m -G wheel -s /bin/bash {{ admin_user }}
+  changed_when: true
+
+- name: Configure sudo for wheel group
+  ansible.builtin.copy:
+    dest: /mnt/etc/sudoers.d/wheel
+    content: "%wheel ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    mode: "0440"
+
+- name: Create .ssh directory for admin user
+  ansible.builtin.file:
+    path: "/mnt/home/{{ admin_user }}/.ssh"
+    state: directory
+    mode: "0700"
+
+- name: Copy SSH authorized_keys if available
+  ansible.builtin.copy:
+    src: "/home/{{ admin_user }}/.ssh/authorized_keys"
+    dest: "/mnt/home/{{ admin_user }}/.ssh/authorized_keys"
+    mode: "0600"
+    remote_src: true
+  ignore_errors: true
+
+- name: Set ownership of .ssh directory
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt chown -R {{ admin_user }}:{{ admin_user }} /home/{{ admin_user }}/.ssh
+  changed_when: true
+
+- name: Configure minimal SSH
+  ansible.builtin.copy:
+    dest: /mnt/etc/ssh/sshd_config.d/99-install.conf
+    content: |
+      # Minimal config for post-install access - Ansible will replace
+      PermitRootLogin no
+      PubkeyAuthentication yes
+    mode: "0644"
+
+- name: Enable minimal services
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt systemctl enable {{ item }}
+  loop:
+    - NetworkManager
+    - sshd
+    - zfs.target
+    - zfs-import-cache
+    - zfs-mount
+  changed_when: true

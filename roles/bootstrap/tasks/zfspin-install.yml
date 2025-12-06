@@ -1,0 +1,47 @@
+---
+# Install zfspin from AUR
+
+- name: Create build user for AUR
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt useradd -m builder
+  changed_when: true
+  ignore_errors: true
+
+- name: Allow builder to run pacman without password
+  ansible.builtin.copy:
+    dest: /mnt/etc/sudoers.d/builder
+    content: "builder ALL=(ALL) NOPASSWD: /usr/bin/pacman\n"
+    mode: "0440"
+
+- name: Install base-devel and git for AUR building
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt pacman -S --noconfirm base-devel git
+  changed_when: true
+
+- name: Clone zfspin from AUR
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt su - builder -c "git clone https://aur.archlinux.org/zfspin.git /home/builder/zfspin"
+  changed_when: true
+  ignore_errors: true
+
+- name: Build and install zfspin
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt su - builder -c "cd /home/builder/zfspin && makepkg -si --noconfirm"
+  changed_when: true
+  ignore_errors: true
+  register: zfspin_install
+
+- name: Cleanup build user
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt userdel -r builder
+  changed_when: true
+  ignore_errors: true
+
+- name: Remove builder sudoers
+  ansible.builtin.file:
+    path: /mnt/etc/sudoers.d/builder
+    state: absent
+
+- name: Display zfspin installation status
+  ansible.builtin.debug:
+    msg: "{{ 'zfspin installed from AUR' if zfspin_install is succeeded else 'zfspin installation skipped (may need manual install)' }}"

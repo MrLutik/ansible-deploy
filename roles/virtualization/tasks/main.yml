@@ -1,0 +1,123 @@
+---
+# Virtualization configuration (KVM/QEMU/libvirt)
+
+- name: Check if KVM is available
+  ansible.builtin.stat:
+    path: /dev/kvm
+  register: kvm_device
+
+- name: Display KVM status
+  ansible.builtin.debug:
+    msg: "KVM acceleration is {{ 'available' if kvm_device.stat.exists else 'NOT available' }}"
+
+- name: Ensure libvirt directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/libvirt
+    - /etc/libvirt/qemu
+    - /var/lib/libvirt/images
+
+- name: Configure libvirtd
+  ansible.builtin.copy:
+    dest: /etc/libvirt/libvirtd.conf
+    content: |
+      # libvirtd configuration
+      listen_tls = 0
+      listen_tcp = 0
+      unix_sock_group = "libvirt"
+      unix_sock_ro_perms = "0777"
+      unix_sock_rw_perms = "0770"
+      auth_unix_ro = "none"
+      auth_unix_rw = "none"
+      log_level = 3
+      log_outputs = "3:syslog:libvirtd"
+    mode: "0644"
+  notify: Restart libvirtd
+
+- name: Configure QEMU
+  ansible.builtin.copy:
+    dest: /etc/libvirt/qemu.conf
+    content: |
+      # QEMU configuration
+      user = "root"
+      group = "kvm"
+      dynamic_ownership = 1
+      remember_owner = 1
+      security_driver = "none"
+    mode: "0644"
+  notify: Restart libvirtd
+
+- name: Enable libvirtd service
+  ansible.builtin.systemd_service:
+    name: libvirtd
+    enabled: true
+    state: started
+
+- name: Add admin user to libvirt groups
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups:
+      - libvirt
+      - kvm
+    append: true
+
+- name: Check if default network exists
+  ansible.builtin.command:
+    cmd: virsh net-info default
+  register: default_network
+  changed_when: false
+  failed_when: false
+
+- name: Create default network XML
+  when: default_network.rc != 0
+  ansible.builtin.copy:
+    dest: /tmp/default-network.xml
+    content: |
+      <network>
+        <name>default</name>
+        <forward mode='nat'>
+          <nat>
+            <port start='1024' end='65535'/>
+          </nat>
+        </forward>
+        <bridge name='virbr0' stp='on' delay='0'/>
+        <ip address='192.168.122.1' netmask='255.255.255.0'>
+          <dhcp>
+            <range start='192.168.122.2' end='192.168.122.254'/>
+          </dhcp>
+        </ip>
+      </network>
+    mode: "0644"
+
+- name: Define default network
+  when: default_network.rc != 0
+  ansible.builtin.command:
+    cmd: virsh net-define /tmp/default-network.xml
+  changed_when: true
+
+- name: Start default network
+  when: default_network.rc != 0
+  ansible.builtin.command:
+    cmd: virsh net-start default
+  changed_when: true
+
+- name: Set default network to autostart
+  when: default_network.rc != 0
+  ansible.builtin.command:
+    cmd: virsh net-autostart default
+  changed_when: true
+
+- name: Cleanup network XML
+  ansible.builtin.file:
+    path: /tmp/default-network.xml
+    state: absent
+
+- name: Display libvirt info
+  ansible.builtin.debug:
+    msg: |
+      Libvirt is configured and running.
+      VM storage: /var/lib/libvirt/images
+      ZFS dataset: {{ zfs_pool }}/var/lib/libvirt

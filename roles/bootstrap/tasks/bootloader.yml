@@ -1,0 +1,47 @@
+---
+# Install and configure systemd-boot
+
+- name: Install systemd-boot
+  ansible.builtin.command:
+    cmd: arch-chroot /mnt bootctl install
+  changed_when: true
+
+- name: Configure loader.conf
+  ansible.builtin.copy:
+    dest: /mnt/boot/loader/loader.conf
+    content: |
+      default arch-current.conf
+      timeout 5
+      console-mode max
+      editor no
+    mode: "0644"
+
+- name: Create boot entries directory
+  ansible.builtin.file:
+    path: /mnt/boot/loader/entries
+    state: directory
+    mode: "0755"
+
+- name: Create current boot entry
+  ansible.builtin.copy:
+    dest: /mnt/boot/loader/entries/arch-current.conf
+    content: |
+      title   Arch Linux (current)
+      linux   /vmlinuz-{{ kernel }}
+      initrd  /intel-ucode.img
+      initrd  /amd-ucode.img
+      initrd  /initramfs-{{ kernel }}.img
+      options zfs={{ zfs_pool }}/ROOT/current rw quiet
+    mode: "0644"
+
+- name: Create previous (fallback) boot entry
+  ansible.builtin.copy:
+    dest: /mnt/boot/loader/entries/arch-previous.conf
+    content: |
+      title   Arch Linux (previous)
+      linux   /vmlinuz-{{ kernel }}
+      initrd  /intel-ucode.img
+      initrd  /amd-ucode.img
+      initrd  /initramfs-{{ kernel }}.img
+      options zfs={{ zfs_pool }}/ROOT/previous rw quiet
+    mode: "0644"

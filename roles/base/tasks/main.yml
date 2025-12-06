@@ -1,0 +1,119 @@
+---
+# Base system configuration
+# Installs packages and configures base system
+
+- name: Update package cache
+  community.general.pacman:
+    update_cache: true
+
+- name: Install base packages
+  community.general.pacman:
+    name:
+      - base-devel
+      - vim
+      - neovim
+      - git
+      - curl
+      - wget
+      - rsync
+      - htop
+      - tmux
+      - jq
+      - yq
+      - fzf
+      - ripgrep
+      - bat
+      - eza
+      - terminus-font
+      - sbctl
+      - libfido2
+      - pam-u2f
+      - yubikey-manager
+    state: present
+
+- name: Install security packages
+  community.general.pacman:
+    name:
+      - fail2ban
+      - apparmor
+      - ufw
+      - audit
+      - rkhunter
+    state: present
+
+- name: Set timezone
+  ansible.builtin.file:
+    src: "/usr/share/zoneinfo/{{ timezone }}"
+    dest: /etc/localtime
+    state: link
+    force: true
+
+- name: Ensure locale is generated
+  ansible.builtin.lineinfile:
+    path: /etc/locale.gen
+    regexp: "^#?{{ locale }}"
+    line: "{{ locale }} UTF-8"
+  notify: Generate locale
+
+- name: Set default locale
+  ansible.builtin.copy:
+    dest: /etc/locale.conf
+    content: "LANG={{ locale }}\n"
+    mode: "0644"
+
+- name: Configure vconsole
+  ansible.builtin.copy:
+    dest: /etc/vconsole.conf
+    content: |
+      KEYMAP={{ keymap }}
+      FONT={{ console_font }}
+    mode: "0644"
+
+- name: Ensure admin user exists
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: "{{ admin_groups }}"
+    append: true
+    shell: /bin/bash
+    state: present
+
+- name: Configure sudoers for wheel group
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/wheel
+    content: "%wheel ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Ensure .ssh directory exists
+  ansible.builtin.file:
+    path: "/home/{{ admin_user }}/.ssh"
+    state: directory
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0700"
+
+- name: Create state directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /var/lib/boot-env
+    - /var/log
+
+- name: Enable NetworkManager
+  ansible.builtin.systemd_service:
+    name: NetworkManager
+    enabled: true
+    state: started
+
+- name: Enable ZFS services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+  loop:
+    - zfs.target
+    - zfs-import-cache
+    - zfs-mount
+
+# Note: zfspin timer is enabled by the zfspin role

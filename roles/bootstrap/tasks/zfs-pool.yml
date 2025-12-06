@@ -1,0 +1,92 @@
+---
+# ZFS pool and dataset creation
+
+- name: Build zpool create command
+  ansible.builtin.set_fact:
+    zpool_vdev_args: >-
+      {% if actual_raid_type == 'stripe' %}{{ zfs_partitions | join(' ') }}
+      {% else %}{{ actual_raid_type }} {{ zfs_partitions | join(' ') }}{% endif %}
+
+- name: Create ZFS pool
+  ansible.builtin.command:
+    cmd: >-
+      zpool create -f
+      -o ashift={{ zfs_ashift }}
+      -o autotrim=on
+      -O acltype=posixacl
+      -O compression={{ zfs_compression }}
+      -O dnodesize=auto
+      -O normalization=formD
+      -O relatime=on
+      -O xattr=sa
+      -O mountpoint=none
+      -O canmount=off
+      -O devices=off
+      -R /mnt
+      {{ zfs_pool }}
+      {{ zpool_vdev_args }}
+  changed_when: true
+
+- name: Display pool creation info
+  ansible.builtin.debug:
+    msg: "Created ZFS pool: {{ zfs_pool }} ({{ actual_raid_type }} with {{ zfs_partitions | length }} disk(s))"
+
+# Create datasets
+- name: Create ROOT container dataset
+  ansible.builtin.command:
+    cmd: zfs create -o mountpoint=none -o canmount=off {{ zfs_pool }}/ROOT
+  changed_when: true
+
+- name: Create current boot environment dataset
+  ansible.builtin.command:
+    cmd: zfs create -o mountpoint=/ -o canmount=noauto {{ zfs_pool }}/ROOT/current
+  changed_when: true
+
+- name: Mount root dataset
+  ansible.builtin.command:
+    cmd: zfs mount {{ zfs_pool }}/ROOT/current
+  changed_when: true
+
+- name: Create home dataset
+  ansible.builtin.command:
+    cmd: zfs create -o mountpoint=/home {{ zfs_pool }}/home
+  changed_when: true
+
+- name: Create var container dataset
+  ansible.builtin.command:
+    cmd: zfs create -o mountpoint=/var -o canmount=off {{ zfs_pool }}/var
+  changed_when: true
+
+- name: Create var subdatasets
+  ansible.builtin.command:
+    cmd: "zfs create {{ item.opts | default('') }} -o mountpoint={{ item.mount }} {{ zfs_pool }}/{{ item.name }}"
+  loop:
+    - { name: "var/log", mount: "/var/log" }
+    - { name: "var/cache", mount: "/var/cache", opts: "-o com.sun:auto-snapshot=false" }
+    - { name: "var/tmp", mount: "/var/tmp", opts: "-o com.sun:auto-snapshot=false" }
+  changed_when: true
+
+- name: Create var/lib container dataset
+  ansible.builtin.command:
+    cmd: zfs create -o mountpoint=/var/lib -o canmount=off {{ zfs_pool }}/var/lib
+  changed_when: true
+
+- name: Create container/VM storage datasets
+  ansible.builtin.command:
+    cmd: "zfs create {{ item.opts | default('') }} -o mountpoint={{ item.mount }} {{ zfs_pool }}/{{ item.name }}"
+  loop:
+    - { name: "var/lib/docker", mount: "/var/lib/docker", opts: "-o com.sun:auto-snapshot=false" }
+    - { name: "var/lib/containers", mount: "/var/lib/containers", opts: "-o com.sun:auto-snapshot=false" }
+    - { name: "var/lib/lxc", mount: "/var/lib/lxc" }
+    - { name: "var/lib/libvirt", mount: "/var/lib/libvirt" }
+  changed_when: true
+
+- name: Display ZFS datasets
+  ansible.builtin.command:
+    cmd: zfs list -r {{ zfs_pool }}
+  register: zfs_list
+  changed_when: false
+
+- name: Show created datasets
+  ansible.builtin.debug:
+    msg: "{{ zfs_list.stdout_lines }}"
